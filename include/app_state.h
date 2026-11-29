@@ -287,10 +287,13 @@ inline unsigned long elapsedMs(unsigned long now, unsigned long past) {
 }
 
 inline void logWriteAtomic(const char* buf, int len) {
-    if (len <= 0) return;
+    if (len <= 0 || !Serial) return;
     size_t n = (len >= 256) ? 255 : (size_t)len;
+    if (Serial.availableForWrite() < (int)n) return;
     if (logMutex && xSemaphoreTake(logMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-        Serial.write((const uint8_t*)buf, n);
+        if (Serial && Serial.availableForWrite() >= (int)n) {
+            Serial.write((const uint8_t*)buf, n);
+        }
         xSemaphoreGive(logMutex);
     }
 }

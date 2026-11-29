@@ -27,9 +27,6 @@ void setup() {
     Serial.setRxBufferSize(1024);
     Serial.begin(115200);
     Serial.setTxTimeoutMs(0);
-    while (!Serial && millis() < 600UL) {
-        delay(10);
-    }
     LOGLN("[BOOT] M5Stack AtomS3 Lite starting...");
 
     bootAuthSecret = generateRandomHex(16);
