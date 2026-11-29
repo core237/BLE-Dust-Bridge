@@ -143,7 +143,8 @@ static void handleGattSlotNotify(int idx, NimBLERemoteCharacteristic* pChr, uint
     s.rxLogPressed = pressed;
     s.rxLogPending = true;
     if (pressed) {
-        bool isNewPhysicalPress = (!s.pressed && (s.lastPressEdgeMs == 0 || elapsedMs(now, s.lastPressEdgeMs) >= 55UL));
+        unsigned long debMs = (length >= 8) ? 350UL : 55UL;
+        bool isNewPhysicalPress = (!s.pressed && (s.lastPressEdgeMs == 0 || elapsedMs(now, s.lastPressEdgeMs) >= debMs));
         s.pressed = true;
         if (isNewPhysicalPress) {
             s.lastPressEdgeMs = now;
@@ -279,7 +280,7 @@ static void startGattButtonConnect(const String& macStr, uint8_t addrType, uint8
         s.client->setClientCallbacks(&gattBtnClientCB, false);
         // Restored from Presep baseline: 4-event peripheral latency frees ~80% of radio slots for scanner
         s.client->setConnectionParams(24, 40, 4, 400);
-        s.client->setConnectTimeout(1800);
+    s.client->setConnectTimeout(wakePreTrig ? 650 : 1800);
     }
 
     LOGF("[GATT BTN] [Slot %d] Connecting to %s (addrType=%u)...\n", slotIdx, macStr.c_str(), addrType);
@@ -364,6 +365,7 @@ static void finishGattButtonConnect(unsigned long now) {
     if (subCount == 0) {
         NimBLERemoteService* pHid = s.client->getService(NimBLEUUID((uint16_t)0x1812));
         if (pHid) {
+            s.client->secureConnection();
             const auto& chars = pHid->getCharacteristics(true);
             for (auto* c : chars) if (c && (c->canNotify() || c->canIndicate()) && c->subscribe(c->canNotify(), cb)) { subCount++; LOGF("[GATT BTN] [Slot %d] Subscribed HID chr=%s\n", slotIdx, c->getUUID().toString().c_str()); }
         }
@@ -630,9 +632,10 @@ void serviceGattButton(unsigned long now) {
             monPtr->wakePreTriggered = false;
             LOGF("[GATT BTN] %s wake pre-trigger handed off to live GATT link.\n", slotMac.c_str());
         }
+        bool linkSettled = (connState == STATE_CONNECTED && connectedAtMs > 0 && initialTelemDone && elapsedMs(now, connectedAtMs) >= 3500UL);
         while (edges > 0) {
             edges--;
-            if (pairedMac.length() > 0) {
+            if (pairedMac.length() > 0 && linkSettled) {
                 onButtonPacket(slotMac, liveSpeed, now, true);
             }
         }
@@ -895,7 +898,10 @@ class ScanCallbacks : public NimBLEScanCallbacks {
                                strContainsCI(rawNameC, "CTM") || strContainsCI(rawNameC, "CTH") ||
                                strContainsCI(rawNameC, "CLEANTEC") || strContainsCI(rawNameC, "MIDI") ||
                                strContainsCI(rawNameC, "MINI"));
-        bool isBenchPilot = isShaperMfg || strStartsWithCI(rawNameC, "SCC");
+        bool isBenchPilot = isShaperMfg || strStartsWithCI(rawNameC, "SCC") || strStartsWithCI(rawNameC, "SY1-CC1");
+        if (isGattBtnAdv || hasBtnSvc) {
+            isBurstBtnAdv = false;
+        }
         bool nameIsPlug = !isBenchPilot && (isShellyPlug || strStartsWithCI(rawNameC, "SHELLY-DUST"));
         bool nameIsSwitch = !isBenchPilot && (strStartsWithCI(rawNameC, "PTT") || strContainsCI(rawNameC, "SHUTTER") ||
                             strContainsCI(rawNameC, "ITAG") || strContainsCI(rawNameC, "CLICKER") ||
@@ -930,6 +936,7 @@ class ScanCallbacks : public NimBLEScanCallbacks {
         ev.isShellyPlug = isShellyPlug;
         ev.isFestoolRemote = isFestoolRemote;
         ev.isConnectable = isConnectable;
+        ev.hasFlags05 = hasFlags05;
         ev.hasFlags06 = hasFlags06;
         ev.btnSeq = parsedBtnSeq;
 
@@ -1109,11 +1116,15 @@ static void processSingleScanEvent(const ScanEvent& ev, unsigned long now) {
                 bool alreadyActiveBtn = (mon->btnPhase != BTN_IDLE);
                 parsedState = ((gIdx >= 0 && gattSlots[gIdx].pressed) || alreadyActiveBtn) ? 1 : 0;
                 if (!busyOrConn && !isScanRsp) {
-                    // Multi-Primary rotation: pre-trigger & rotate into the 2 GATT slots on directed wake (advType == 1)
-                    // OR burst wake from dual-mode Primary switches (mon->canAdv && !mon->periodicBeacon)
+                    // Only pre-trigger on directed wake (advType == 1) or true dual-mode burst switches;
+                    // generic ADV_IND (advType == 0) from GATT-only switches silently reconnects GATT without false-triggering
                     bool isDirectedWake = (advType == 1);
                     bool allowWakePreTrig = isDirectedWake || (mon->canAdv && !mon->periodicBeacon);
-                    bool isBootedAndConnected = (connState == STATE_CONNECTED && connectedAtMs > 0 && elapsedMs(ev.ts, connectedAtMs) >= 500UL);
+                    bool isBootedAndConnected = (connState == STATE_CONNECTED &&
+                                                 connectedAtMs > 0 &&
+                                                 initialTelemDone &&
+                                                 elapsedMs(now, connectedAtMs) >= 3500UL &&
+                                                 elapsedMs(ev.ts, connectedAtMs) >= 3500UL);
                     bool canPreTrig = (isBootedAndConnected &&
                                        allowWakePreTrig &&
                                        mon->gattReady &&
@@ -1129,7 +1140,7 @@ static void processSingleScanEvent(const ScanEvent& ev, unsigned long now) {
                         LOGF("[GATT BTN] Wake packet pre-trigger -> %s at %u%%\n", addr.c_str(), (unsigned)monSpeed);
                         onButtonPacket(addr, (uint8_t)monSpeed, ev.ts, true);
                     }
-                    if (allowWakePreTrig || !mon->gattReady) {
+                    if (allowWakePreTrig || !mon->gattReady || !mon->canAdv) {
                         enqueueGattConnect(addr, aType, monBtnType, (uint8_t)monSpeed, canPreTrig, canPreTrig);
                     }
                 }

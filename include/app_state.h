@@ -113,7 +113,7 @@ struct ScanEvent {
     uint8_t addrType; int8_t rssi; uint8_t advType; int8_t soc; int8_t state;
     uint32_t matNum; int32_t watts;
     bool isKnown; uint8_t devCat; bool isGattBtnAdv; bool isBurstBtnAdv; bool isShellyPlug;
-    bool isFestoolRemote; bool isConnectable; bool hasFlags06;
+    bool isFestoolRemote; bool isConnectable; bool hasFlags05; bool hasFlags06;
     int16_t btnSeq;
     unsigned long ts;
 };

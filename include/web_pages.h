@@ -300,7 +300,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     <div id="tab-update" class="tab-pane">
       <div class="gh-box">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <div style="font-size:0.82rem; color:var(--sub);">Current version: <strong id="fw-cur-ver" style="color:var(--text); font-family:monospace;">v1.2.3</strong></div>
+          <div style="font-size:0.82rem; color:var(--sub);">Current version: <strong id="fw-cur-ver" style="color:var(--text); font-family:monospace;">v1.2.4</strong></div>
           <button type="button" id="gh-check-btn" style="background:var(--btn-idle); border:1px solid var(--border); color:var(--accent); padding:7px 12px; border-radius:7px; font-weight:700; font-size:0.78rem; cursor:pointer; white-space:nowrap;" onclick="handleGithubActionBtn()">Check for Updates</button>
         </div>
         <div id="gh-update-res" style="display:none; font-size:0.78rem; line-height:1.45; margin-top:8px; padding-top:8px; border-top:1px solid #ebe6d5;"></div>
